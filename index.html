@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Framehound · Compare frame times</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0c0e14; --surface: #171b25; --line: #303644; --muted: #a7b1c5;
+  --orange: #ff8968; --mint: #5de1cf;
+  font: 15px/1.5 system-ui, sans-serif;
+  background: var(--bg); color: #f4f6fa;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+main { max-width: 1180px; margin: auto; padding: 28px 4% 44px }
+header, .tools, .row, .slot, footer { display: flex; align-items: center; gap: 10px }
+header, .row, footer { justify-content: space-between; flex-wrap: wrap }
+h1, h2, p { margin: 0 }
+h1 { font-size: 1.5rem; letter-spacing: -.04em }
+h2 { font-size: 1.12rem; letter-spacing: -.02em }
+p, footer, small { color: var(--muted); font-size: .89rem }
+button, select, .pick {
+  background: var(--surface); color: inherit; border: 1px solid var(--line);
+  border-radius: 9px; font: 600 .89rem/1.25 system-ui, sans-serif;
+  padding: 11px 14px; cursor: pointer;
+}
+button:hover, select:hover, .pick:hover, .pick.drag { border-color: var(--mint); background: #202635 }
+button:disabled { cursor: default; opacity: .55 }
+:focus-visible, .pick:focus-within { outline: 2px solid var(--mint); outline-offset: 3px }
+.primary { color: #140f10; background: var(--orange); border-color: transparent }
+.primary:hover { background: #ffac92; border-color: transparent }
+.tools { flex-wrap: wrap }
+.tools label { font-size: .85rem; color: var(--muted) }
+select { max-width: 100%; padding-right: 6px }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px }
+.imports { margin: 24px 0 12px }
+.grid > * { min-width: 0; --accent: var(--orange) }
+.grid > :nth-child(2) { --accent: var(--mint) }
+.slot { gap: 6px }
+.pick { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: center; border-style: dashed; padding: 14px }
+.pick span:first-of-type { color: var(--accent); font-size: 1rem; font-weight: 750 }
+.filename { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; flex: 1 }
+.pick b { color: var(--muted); font-size: 1rem }
+.file { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.stream { width: 100%; margin-top: 8px }
+.meta { margin-top: 5px; font-size: .81rem; overflow-wrap: anywhere }
+#message { color: #ffc19d; margin-bottom: 12px }
+#message:empty { display: none }
+#chart { overflow-x: auto; border-radius: 16px; border: 1px solid #292d3a }
+#chart svg { width: 100%; min-width: 690px; height: auto; display: block }
+.row { margin: 24px 0 14px }
+.panel { padding: 17px; border: 1px solid var(--line); border-radius: 12px; background: #121620 }
+.panel h3 { margin: 0 0 4px; font-size: .95rem; color: var(--accent) }
+table { margin-top: 12px; width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+th, td { border-top: 1px solid #292f3d; text-align: right; padding: 8px 0; font-size: .88rem }
+th { color: var(--muted); font-weight: 500; font-size: .8rem }
+th:first-child, td:first-child { text-align: left }
+details { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px }
+details p { margin: .7rem 0; max-width: 82ch }
+summary { cursor: pointer; font-weight: 600 }
+footer { margin-top: 32px; font-size: .81rem }
+#swipe { display: none }
+code { color: var(--mint) }
+@media(max-width: 780px) {
+  main { padding: 20px 14px }
+  .grid { grid-template-columns: 1fr }
+  .tools { gap: 7px }
+  .tools button, .tools select { padding: 10px 8px }
+  .panel { padding: 12px }
+  #swipe { display: block; margin-bottom: 6px }
+  .imports { margin-top: 16px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Frame time comparison</h1><p id="hint"></p></div>
+  <div class="tools">
+    <label for="target">Target</label>
+    <select id="target" aria-label="Target FPS">
+      <option value="30">30 FPS</option><option value="60">60 FPS</option>
+      <option value="90">90 FPS</option><option value="120" selected>120 FPS</option>
+      <option value="144">144 FPS</option><option value="165">165 FPS</option>
+      <option value="180">180 FPS</option><option value="240">240 FPS</option>
+      <option value="360">360 FPS</option><option value="480">480 FPS</option>
+    </select>
+    <button id="demo">Load demo</button>
+    <button id="save" class="primary">Save chart ↓</button>
+  </div>
+</header>
+<div id="slots" class="grid imports"></div>
+<p id="message" role="status"></p>
+<p id="swipe">Swipe across the chart to see the full report.</p>
+<div id="chart" tabindex="0" role="region" aria-label="Frame time report"></div>
+<div class="row">
+  <div>
+    <h2>Worst hitches</h2>
+    <p id="limit"></p>
+  </div>
+  <button id="events">Save all hitches ↓ CSV</button>
+</div>
+<div id="lists" class="grid"></div>
+<details>
+  <summary>How do I compare my own runs?</summary>
+  <p>Record the same section of a game twice. Change one setting between runs, then open the first log in A and the second in B. Choose your game in the dropdown if the log has several processes.</p>
+  <p>Use a UTF-8 CSV with one frame per row and a column named <code>MsBetweenPresents</code>, <code>MsBetweenAppStart</code>, <code>frametime_ms</code> or <code>frametime</code>. Values must be in milliseconds. The maximum per file is 16 MiB and 300,000 data rows.</p>
+  <p>For a first try, save the example below and open it in A. It contains the same simulated frames as the orange line.</p>
+  <button id="example">Save example CSV</button>
+</details>
+<details>
+  <summary>What do the numbers mean?</summary>
+  <p>A tall spike means a frame took longer. The dot marks the slowest frame of each run. The chart keeps the highest value in each time slice so even a one-frame spike stays visible.</p>
+  <p><strong>Average FPS</strong> divides the frame count by the run time in seconds. <strong>1% low FPS</strong> converts the mean duration of the slowest 1% of frames back to FPS. Higher is better. <strong>P99</strong> is the time in milliseconds at or below which at least 99% of frames finished. Lower is better.</p>
+  <p><strong>Hitches</strong> group consecutive frames that take more than twice your target frame time. The table shows the five worst groups by peak time. Start times count from the first valid frame of each stream. The export includes every group.</p>
+</details>
+<footer><span>Framehound · Runs locally in your browser</span><span>Exports omit filenames and process names.</span></footer>
+</main>
+<script src="engine.js"></script>
+<script src="report.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  function add(parent, tag, text = '', css = '') {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    el.className = css;
+    parent.append(el);
+    return el;
+  }
+  const label = i => i ? 'B' : 'A';
+  const number = x => x.toLocaleString('en-US');
+  const slots = [];
+  let logs = [], results = [], svg = '', version = 0;
+
+  function demo() {
+    version++;
+    logs = [false, true].map((second, i) => ({
+      ...Framehound.sample(second), selected: 0, filename: 'Demo run ' + label(i)
+    }));
+    render();
+  }
+
+  async function load(i, files) {
+    if (!files.length) return;
+    const request = ++version;
+    $('message').textContent = 'Reading the capture…';
+    try {
+      if (files.length > 2) throw Error('Choose one or two logs at a time.');
+      const incoming = await Promise.all(Array.from(files, async file => {
+        if (file.size > Framehound.maxBytes) throw Error('Use a CSV file up to 16 MiB.');
+        const log = Framehound.parse(await file.text());
+        return {...log, selected: 0, filename: file.name};
+      }));
+      if (request !== version) return;
+      let note = '';
+      if (incoming.length === 2) logs = incoming;
+      else if (logs[0].sample) {
+        logs = incoming;
+        if (i) note = 'Your first capture is now Run A.';
+      } else logs[i] = incoming[0];
+      render(note);
+    } catch (error) {
+      if (request === version) $('message').textContent = error.message + ' The previous chart is still shown.';
+    }
+  }
+
+  function makeSlot(i) {
+    const root = add($('slots'), 'div');
+    const line = add(root, 'div', '', 'slot');
+    const pick = add(line, 'label', '', 'pick');
+    const input = add(pick, 'input', '', 'file');
+    input.type = 'file';
+    input.accept = '.csv,.tsv,.txt';
+    input.setAttribute('aria-label', 'Choose CSV for Run ' + label(i));
+    add(pick, 'span', label(i));
+    const name = add(pick, 'span', '', 'filename');
+    add(pick, 'b', '＋');
+    const remove = add(line, 'button', '×');
+    remove.setAttribute('aria-label', 'Remove Run ' + label(i));
+    const stream = add(root, 'select', '', 'stream');
+    stream.setAttribute('aria-label', 'Stream for Run ' + label(i));
+    const meta = add(root, 'p', '', 'meta');
+    input.onchange = () => {
+      load(i, Array.from(input.files));
+      input.value = '';
+    };
+    pick.ondragover = e => { e.preventDefault(); pick.classList.add('drag'); };
+    pick.ondragleave = () => pick.classList.remove('drag');
+    pick.ondrop = e => {
+      e.preventDefault();
+      pick.classList.remove('drag');
+      load(i, e.dataTransfer.files);
+    };
+    stream.onchange = () => {
+      version++;
+      logs[i].selected = Number(stream.value);
+      render();
+    };
+    remove.onclick = () => {
+      version++;
+      logs.splice(i, 1);
+      if (!logs.length) demo();
+      else render(i ? '' : 'The remaining capture is now Run A.');
+    };
+    return {name, remove, stream, meta};
+  }
+
+  function updateSlot(i, warnings) {
+    const {name, remove, stream, meta} = slots[i];
+    const log = logs[i];
+    name.textContent = log ? log.filename : 'Choose a second CSV';
+    name.title = name.textContent;
+    remove.hidden = !log || log.sample;
+    stream.replaceChildren();
+    stream.hidden = !log || log.streams.length < 2;
+    meta.textContent = '';
+    if (!log) return;
+    if (!stream.hidden) {
+      log.streams.forEach((s, j) => {
+        add(stream, 'option', s.name + ' · ' + number(s.times.length) + ' frames').value = j;
+      });
+      stream.value = log.selected;
+      warnings.push('Check the selected stream for ' + label(i) + '.');
+    }
+    const count = log.streams[log.selected].times.length;
+    const parts = [number(count) + ' frames', log.metric];
+    if (log.skipped) parts.push(number(log.skipped) + ' invalid rows skipped');
+    if (log.singletons) parts.push(number(log.singletons) + ' single-frame streams ignored');
+    meta.textContent = parts.join(' · ');
+    if (count < 100) warnings.push('Run ' + label(i) + ' has fewer than 100 frames. Its 1% low uses one frame.');
+  }
+
+  function showHitches(run, i) {
+    const box = add($('lists'), 'section', '', 'panel');
+    add(box, 'h3', 'Run ' + label(i));
+    add(box, 'p', number(run.over) + ' of ' + number(run.n) + ' frames exceeded the frame budget.');
+    if (!run.marks.length) {
+      add(box, 'p', 'No hitches at this target.');
+      return;
+    }
+    const table = add(box, 'table');
+    const head = add(add(table, 'thead'), 'tr');
+    for (const title of ['Start', 'Frame #', 'Frames', 'Peak']) add(head, 'th', title);
+    const body = add(table, 'tbody');
+    for (const m of run.marks.slice(0, 5)) {
+      const row = add(body, 'tr');
+      for (const value of [(m.start / 1000).toFixed(3) + 's', number(m.index + 1),
+                           number(m.frames), m.peak.toFixed(2) + ' ms']) add(row, 'td', value);
+    }
+  }
+
+  function render(note = '') {
+    $('hint').textContent = logs[0].sample ? 'Drop a CSV into either slot to replace the demo.' : 'Click a slot to change a log, or drop two CSVs together.';
+    const warnings = note ? [note] : [];
+    for (let i = 0; i < 2; i++) updateSlot(i, warnings);
+    const fps = Number($('target').value);
+    results = logs.map(l => Framehound.analyze(l.streams[l.selected].times, fps));
+    const [a, b] = results;
+    if (b && Math.max(a.total, b.total) > 1.05 * Math.min(a.total, b.total))
+      warnings.push('These runs differ in length. Compare equal stretches before judging hitch counts.');
+    const metric = l => l.column === 'frametimems' ? 'frametime' : l.column;
+    if (b && metric(logs[0]) !== metric(logs[1]))
+      warnings.push('The timing columns differ. Use matching metrics for a fair comparison.');
+    $('message').textContent = warnings.join(' ');
+    svg = FrameReport.render(a, b, logs[0].sample);
+    // Only fixed strings and computed numbers from the renderer enter this SVG.
+    $('chart').innerHTML = svg;
+    $('lists').replaceChildren();
+    results.forEach(showHitches);
+    $('limit').textContent = 'Consecutive frames over ' + (a.budget * 2).toFixed(2) + ' ms count as one hitch.';
+    $('events').disabled = results.every(r => !r.marks.length);
+    $('save').title = 'Save a standalone SVG image';
+  }
+
+  function save(name, data, type) {
+    const url = URL.createObjectURL(new Blob([data], {type}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'framehound-' + name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  $('save').onclick = () => save(logs[0].sample ? 'demo.svg' : 'report.svg', svg, 'image/svg+xml');
+  $('events').onclick = () => {
+    const rows = ['run,target_fps,start_frame,start_ms,frames,peak_ms,duration_ms'];
+    results.forEach((r, i) => {
+      for (const m of r.marks) rows.push([label(i), r.fps, m.index + 1, m.start.toFixed(3),
+        m.frames, m.peak.toFixed(3), m.duration.toFixed(3)].join(','));
+    });
+    save(logs[0].sample ? 'demo-hitches.csv' : 'hitches.csv', rows.join('\r\n'), 'text/csv');
+  };
+  $('example').onclick = () => {
+    const times = Framehound.sample(false).streams[0].times;
+    save('example.csv', 'frametime_ms\r\n' + times.join('\r\n'), 'text/csv');
+  };
+  $('demo').onclick = demo;
+  $('target').onchange = () => render();
+  slots.push(makeSlot(0), makeSlot(1));
+  demo();
+})();
+</script>
+</body>
+</html>
