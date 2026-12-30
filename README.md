@@ -1,6 +1,6 @@
 # Framehound
 
-**[Open Framehound in your browser →](https://ichinoseloki.github.io/framehound/)**
+**[Run online →](https://ichinoseloki.github.io/framehound/)** &nbsp; · &nbsp; **[Download ZIP ↓](https://github.com/IchinoseLoki/framehound/archive/refs/heads/main.zip)**
 
 No installation or sign-in required. Your CSV files stay on your device.
 
